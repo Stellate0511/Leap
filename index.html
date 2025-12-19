@@ -1,0 +1,949 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Leap: 越日棋</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap" rel="stylesheet">
+    
+    <style>
+        /* --- 核心视觉风格 --- */
+        body {
+            font-family: 'Orbitron', sans-serif;
+            background-color: #02040a;
+            background-image: 
+                radial-gradient(circle at 15% 50%, rgba(76, 29, 149, 0.15) 0%, transparent 45%),
+                radial-gradient(circle at 85% 30%, rgba(6, 182, 212, 0.15) 0%, transparent 45%),
+                linear-gradient(0deg, rgba(255,255,255,0.02) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+            color: #e2e8f0;
+            overflow-x: hidden;
+            user-select: none;
+        }
+
+        .neon-text { text-shadow: 0 0 5px rgba(253, 224, 71, 0.7), 0 0 20px rgba(234, 179, 8, 0.5); }
+        .neon-purple { text-shadow: 0 0 5px rgba(168, 85, 247, 0.7), 0 0 10px rgba(168, 85, 247, 0.5); }
+
+        /* --- 棋盘容器 --- */
+        .board-container {
+            box-shadow: 0 0 40px rgba(0, 0, 0, 0.9), inset 0 0 80px rgba(15, 23, 42, 0.8);
+            border: 1px solid rgba(148, 163, 184, 0.15);
+            backdrop-filter: blur(12px);
+            position: relative;
+            background: rgba(10, 15, 30, 0.6);
+            transition: opacity 0.3s;
+        }
+        .board-container.thinking {
+            opacity: 0.8;
+            pointer-events: none;
+            cursor: wait;
+        }
+
+        /* --- 棋盘格子 --- */
+        .grid-cell {
+            border: 1px solid rgba(148, 163, 184, 0.05);
+            position: relative;
+            transition: background-color 0.4s ease;
+        }
+
+        /* --- 领地视觉特效 (Visual Territory) --- */
+        .territory-black {
+            background-color: rgba(109, 40, 217, 0.25);
+            box-shadow: inset 0 0 10px rgba(139, 92, 246, 0.15);
+        }
+        .territory-white {
+            background-color: rgba(234, 179, 8, 0.15);
+            box-shadow: inset 0 0 10px rgba(250, 204, 21, 0.15);
+        }
+        
+        /* 增强的死域样式：更明显的红黑警告色 */
+        .dead-zone {
+            background-color: rgba(40, 5, 5, 0.6);
+            background-image: repeating-linear-gradient(
+                135deg, 
+                rgba(220, 38, 38, 0.15), 
+                rgba(220, 38, 38, 0.15) 10px, 
+                transparent 10px, 
+                transparent 20px
+            );
+            box-shadow: inset 0 0 15px rgba(0,0,0,0.9);
+            border: 1px solid rgba(220, 38, 38, 0.2);
+        }
+
+        /* --- 落子点指示 --- */
+        .valid-move::after {
+            content: '';
+            position: absolute;
+            width: 25%; height: 25%;
+            background-color: rgba(34, 197, 94, 0.6);
+            border-radius: 50%;
+            box-shadow: 0 0 10px #22c55e;
+            animation: pulse 1.5s infinite;
+            z-index: 20;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+        }
+        .valid-move:hover {
+            background-color: rgba(34, 197, 94, 0.2);
+            border-color: rgba(34, 197, 94, 0.6);
+            cursor: pointer;
+        }
+        @keyframes pulse {
+            0% { transform: translate(-50%, -50%) scale(0.8); opacity: 0.5; }
+            50% { transform: translate(-50%, -50%) scale(1.2); opacity: 0.9; }
+            100% { transform: translate(-50%, -50%) scale(0.8); opacity: 0.5; }
+        }
+
+        /* --- 棋子 --- */
+        .piece {
+            width: 70%; height: 70%;
+            border-radius: 50%;
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            animation: popIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+            z-index: 30;
+        }
+        .piece.white {
+            background: radial-gradient(circle at 35% 35%, #fef3c7, #f59e0b, #b45309);
+            box-shadow: 0 0 15px #fbbf24, 0 0 30px rgba(245, 158, 11, 0.6);
+            border: 2px solid #fffbeb;
+        }
+        .piece.black {
+            background: radial-gradient(circle at 30% 30%, #475569, #0f172a, #000000);
+            box-shadow: 0 0 15px rgba(139, 92, 246, 0.8), 0 0 25px rgba(124, 58, 237, 0.5);
+            border: 1px solid #7c3aed;
+        }
+        @keyframes popIn { to { transform: translate(-50%, -50%) scale(1); } }
+
+        /* --- 上一步指示器 --- */
+        .last-move-indicator {
+            position: absolute;
+            top: -10%; left: -10%;
+            width: 120%; height: 120%;
+            border: 2px dashed rgba(255, 255, 255, 0.8);
+            border-radius: 50%;
+            animation: spin 8s linear infinite;
+            pointer-events: none;
+            z-index: 40;
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.3);
+        }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+        /* --- UI & 动画 --- */
+        .cyber-btn {
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid rgba(6, 182, 212, 0.3);
+            transition: all 0.2s;
+        }
+        .cyber-btn:hover:not(:disabled) {
+            border-color: #22d3ee;
+            box-shadow: 0 0 15px rgba(34, 211, 238, 0.3);
+            transform: translateY(-2px);
+            color: #fff;
+        }
+        .cyber-select {
+            background: #0f172a;
+            color: #22d3ee;
+            border: 1px solid #1e293b;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-family: inherit;
+            font-size: 0.8rem;
+        }
+        
+        .score-wrapper {
+            position: relative;
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            width: 40px; 
+            height: 24px;
+        }
+        
+        .score-float {
+            position: absolute;
+            bottom: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 1rem;
+            font-weight: bold;
+            pointer-events: none;
+            animation: floatUp 1.0s ease-out forwards;
+            white-space: nowrap;
+            z-index: 50;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.8);
+        }
+        @keyframes floatUp {
+            0% { opacity: 0; transform: translateX(-50%) translateY(0) scale(0.5); }
+            20% { opacity: 1; transform: translateX(-50%) translateY(-10px) scale(1.2); }
+            100% { opacity: 0; transform: translateX(-50%) translateY(-30px) scale(1); }
+        }
+        .score-plus { color: #4ade80; }
+        .score-minus { color: #f87171; }
+        
+        .loader {
+            width: 16px; height: 16px;
+            border: 2px solid #22d3ee;
+            border-bottom-color: transparent;
+            border-radius: 50%;
+            display: inline-block;
+            animation: rotation 1s linear infinite;
+        }
+        @keyframes rotation { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        
+        /* --- 左上角头像挂件 (窗口内) --- */
+        #profile-link {
+            position: absolute;
+            /* 调整到窗口内部左上角的合适位置 */
+            top: 20px;
+            left: 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px; /* 稍微缩进一点间距 */
+            text-decoration: none;
+            /* 确保在启动屏幕(z-index:100)之上 */
+            z-index: 101; 
+            transition: all 0.3s ease;
+            cursor: pointer;
+            user-select: none; -webkit-user-select: none;
+        }
+
+        #profile-link:hover {
+            filter: brightness(1.2);
+        }
+        #profile-link:hover img {
+            box-shadow: 0 0 20px #00f3ff;
+            transform: scale(1.05) rotate(5deg); /* 增加一点点旋转动感 */
+        }
+
+        #profile-link img {
+            width: 45px; /* 稍微缩小一点点以适应内部空间 */
+            height: 45px;
+            /* 核心修改：圆形蒙版 */
+            border-radius: 50%; 
+            border: 2px solid #00f3ff;
+            box-shadow: 0 0 10px rgba(0, 243, 255, 0.2);
+            background: #000;
+            object-fit: cover;
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .profile-info {
+            display: flex; 
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .profile-name {
+            color:  #e0fbfc;
+            font-size: 0.9rem; /* 字体稍微减小适配 */
+            font-weight: bold;
+            text-shadow: 0 0 5px rgba(0, 243, 255, 0.5);
+            font-family: 'Courier New', monospace;
+        }
+
+        .profile-role {
+            color: #005f73;
+            font-size: 0.6rem;
+            letter-spacing: 2px;
+            font-weight: bold;
+        }
+
+        /* 移动端适配：仅在手机窄屏(<600px)时隐藏，防止与标题重叠 */
+        @media (max-width: 600px) {
+            #profile-link { display: none; }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-2 md:p-4">
+    <a id="profile-link" href="/">
+                <img src="/avatar.jpg" alt="Avatar">
+                <div class="profile-info">
+                    <span class="profile-name">回到主页</span>
+                    <span class="profile-role">LINK START</span>
+                </div>
+            </a>
+    <header class="mb-2 text-center z-10">
+        <h1 class="text-3xl md:text-5xl font-bold neon-text tracking-widest mb-1">LEAP: <span class="text-white text-2xl md:text-4xl">越日棋</span></h1>
+        <div class="text-cyan-500/80 text-[10px] md:text-xs tracking-[0.3em] uppercase flex justify-center gap-4">
+            <span>Area Strategy</span>
+            <span>•</span>
+            <span>Neural Core</span>
+        </div>
+    </header>
+
+    <div class="w-full max-w-[650px] bg-slate-900/80 backdrop-blur-md border border-slate-700/50 p-3 md:p-4 rounded-xl shadow-2xl mb-4 z-10 flex flex-col gap-3">
+        
+        <!-- 顶部控制栏 -->
+        <div class="flex justify-between items-center w-full border-b border-slate-700/50 pb-2 flex-wrap gap-2">
+            <div class="flex items-center gap-2">
+                <span class="text-slate-400 text-xs font-bold">GRID</span>
+                <input type="number" id="boardSizeInput" value="9" min="5" max="15" class="bg-slate-800 border border-slate-600 text-cyan-400 w-10 px-1 py-1 text-center rounded text-xs focus:outline-none focus:border-cyan-400">
+                <button onclick="changeBoardSize()" class="cyber-btn px-2 py-1 rounded text-xs text-cyan-400 font-bold">SET</button>
+            </div>
+
+            <div class="flex items-center gap-3">
+                <span class="text-slate-400 text-xs font-bold">MODE</span>
+                <select id="aiLevelSelect" onchange="changeGameMode()" class="cyber-select text-xs">
+                    <option value="pvp">PVP (Humans)</option>
+                    <option value="easy">AI: Scout</option>
+                    <option value="medium">AI: Tactician</option>
+                    <option value="hard">AI: Warlord</option>
+                </select>
+                
+                <!-- AI 先手开关 -->
+                <label class="flex items-center gap-1.5 cursor-pointer" title="If checked, AI plays as Void (Black) and moves first">
+                    <input type="checkbox" id="aiFirstToggle" onchange="handleAIStartToggle()" class="accent-cyan-400 w-3 h-3 bg-slate-800 border-slate-600 rounded">
+                    <span class="text-[10px] font-bold text-cyan-400">AI STARTS</span>
+                </label>
+            </div>
+            
+            <div class="flex gap-2">
+                <button onclick="undoMove()" class="cyber-btn p-1.5 rounded text-slate-300 hover:text-white" title="Undo">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+                </button>
+                <button onclick="confirmRestart()" class="cyber-btn p-1.5 rounded text-red-400 hover:text-red-200" title="Restart">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 12"/><path d="M3 3v9h9"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- 状态与分数栏 -->
+        <div class="flex items-center justify-between relative">
+            <div class="flex flex-col items-start w-1/3">
+                <div id="blackIndicator" class="flex items-center gap-2 px-3 py-1 rounded border border-transparent transition-all">
+                    <div class="w-2 h-2 rounded-full bg-black border border-purple-500 shadow-[0_0_5px_purple]"></div>
+                    <span class="text-xs font-bold text-purple-200">VOID</span>
+                </div>
+                <div class="flex items-center mt-1 ml-1 gap-2">
+                    <span class="text-[10px] text-slate-500 uppercase tracking-wider">Area:</span>
+                    <div class="score-wrapper">
+                        <span id="blackTerritory" class="text-sm font-bold text-purple-400">0</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex-1 text-center flex flex-col items-center">
+                <div id="turnBadge" class="px-4 py-1.5 rounded bg-slate-800 border border-slate-600 text-xs text-white font-bold mb-1 tracking-widest transition-all duration-300 shadow-lg">
+                    READY
+                </div>
+                <div id="aiLoader" class="hidden h-4"><span class="loader"></span></div>
+            </div>
+
+            <div class="flex flex-col items-end w-1/3">
+                <div id="whiteIndicator" class="flex items-center gap-2 px-3 py-1 rounded border border-transparent transition-all">
+                    <span class="text-xs font-bold text-yellow-100">STAR</span>
+                    <div class="w-2 h-2 rounded-full bg-white border border-yellow-400 shadow-[0_0_5px_gold]"></div>
+                </div>
+                <div class="flex items-center mt-1 mr-1 gap-2 justify-end w-full">
+                    <span class="text-[10px] text-slate-500 uppercase tracking-wider">Area:</span>
+                    <div class="score-wrapper">
+                        <span id="whiteTerritory" class="text-sm font-bold text-yellow-400">0</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 棋盘 -->
+    <div class="relative z-10">
+        <div class="absolute -top-3 -left-3 w-6 h-6 border-t-2 border-l-2 border-purple-500/30 rounded-tl-lg"></div>
+        <div class="absolute -top-3 -right-3 w-6 h-6 border-t-2 border-r-2 border-purple-500/30 rounded-tr-lg"></div>
+        <div class="absolute -bottom-3 -left-3 w-6 h-6 border-b-2 border-l-2 border-purple-500/30 rounded-bl-lg"></div>
+        <div class="absolute -bottom-3 -right-3 w-6 h-6 border-b-2 border-r-2 border-purple-500/30 rounded-br-lg"></div>
+
+        <div id="gameBoard" class="board-container w-[92vw] max-w-[500px] aspect-square grid rounded overflow-hidden">
+            <!-- JS -->
+        </div>
+    </div>
+
+    <script>
+        // --- 核心逻辑 ---
+
+        const DIRECTIONS = [
+            { dr: -1, dc: -1 }, // 左上
+            { dr: -1, dc: 1 },  // 右上
+            { dr: 1, dc: -1 },  // 左下
+            { dr: 1, dc: 1 }    // 右下
+        ];
+
+        class GameState {
+            constructor(size) {
+                this.size = size;
+                this.board = Array(size).fill(null).map(() => Array(size).fill(null));
+                this.pieces = { black: [], white: [] };
+                this.currentPlayer = 'black';
+                this.history = []; 
+                this.winner = null;
+                this.lastMove = null; 
+            }
+
+            clone() {
+                const newState = new GameState(this.size);
+                for(let r=0; r<this.size; r++) {
+                    newState.board[r] = this.board[r].slice();
+                }
+                newState.pieces.black = this.pieces.black.map(p => ({...p}));
+                newState.pieces.white = this.pieces.white.map(p => ({...p}));
+                newState.currentPlayer = this.currentPlayer;
+                newState.winner = this.winner;
+                newState.lastMove = this.lastMove ? {...this.lastMove} : null; 
+                return newState;
+            }
+
+            isValidPos(r, c) {
+                return r >= 0 && r < this.size && c >= 0 && c < this.size;
+            }
+
+            getValidMovesFrom(r, c) {
+                const moves = [];
+                const currentType = this.board[r][c];
+                const enemyType = currentType === 'black' ? 'white' : 'black';
+
+                for (let i = 0; i < DIRECTIONS.length; i++) {
+                    const diag = DIRECTIONS[i];
+                    const diagR = r + diag.dr;
+                    const diagC = c + diag.dc;
+
+                    if (this.isValidPos(diagR, diagC)) {
+                        if (this.board[diagR][diagC] === enemyType) continue;
+
+                        const r1 = diagR + diag.dr;
+                        const c1 = diagC;
+                        if (this.isValidPos(r1, c1) && this.board[r1][c1] === null) {
+                            moves.push({ r: r1, c: c1 });
+                        }
+
+                        const r2 = diagR;
+                        const c2 = diagC + diag.dc;
+                        if (this.isValidPos(r2, c2) && this.board[r2][c2] === null) {
+                            moves.push({ r: r2, c: c2 });
+                        }
+                    }
+                }
+                return moves;
+            }
+
+            getAllValidMoves() {
+                const validMoves = new Set();
+                const moveObjs = [];
+                const myPieces = this.pieces[this.currentPlayer];
+
+                for (let i = 0; i < myPieces.length; i++) {
+                    const p = myPieces[i];
+                    const moves = this.getValidMovesFrom(p.r, p.c);
+                    for (let j = 0; j < moves.length; j++) {
+                        const m = moves[j];
+                        const key = (m.r << 4) | m.c; 
+                        if (!validMoves.has(key)) {
+                            validMoves.add(key);
+                            moveObjs.push(m);
+                        }
+                    }
+                }
+                return moveObjs;
+            }
+
+            makeMove(r, c) {
+                this.board[r][c] = this.currentPlayer;
+                this.pieces[this.currentPlayer].push({r, c});
+                this.lastMove = {r, c}; // 更新最后一步
+                this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
+            }
+
+            checkWin() {
+                const moves = this.getAllValidMoves();
+                if (moves.length === 0) {
+                    this.winner = this.currentPlayer === 'black' ? 'white' : 'black';
+                    return true;
+                }
+                return false;
+            }
+        }
+
+        // --- 算法模块 ---
+
+        function analyzeGame(state) {
+            
+            // 1. Flood Fill (视觉领地)
+            function getReachableSet(playerType) {
+                const reachable = new Set(); 
+                const queue = [];
+                const visited = new Set(); 
+                const myPieces = state.pieces[playerType];
+
+                for(let i=0; i<myPieces.length; i++) {
+                    const p = myPieces[i];
+                    queue.push(p);
+                    visited.add((p.r << 4) | p.c);
+                }
+
+                while (queue.length > 0) {
+                    const curr = queue.shift();
+                    const enemyType = playerType === 'black' ? 'white' : 'black';
+
+                    for (let i = 0; i < DIRECTIONS.length; i++) {
+                        const diag = DIRECTIONS[i];
+                        const diagR = curr.r + diag.dr;
+                        const diagC = curr.c + diag.dc;
+
+                        if (state.isValidPos(diagR, diagC)) {
+                            if (state.board[diagR][diagC] === enemyType) continue; 
+
+                            const jumps = [
+                                { r: diagR + diag.dr, c: diagC },
+                                { r: diagR, c: diagC + diag.dc }
+                            ];
+
+                            for(let j=0; j<2; j++) {
+                                const p = jumps[j];
+                                if (state.isValidPos(p.r, p.c)) {
+                                    const key = (p.r << 4) | p.c;
+                                    if (!visited.has(key)) {
+                                        if (state.board[p.r][p.c] !== enemyType) {
+                                            visited.add(key);
+                                            queue.push(p);
+                                            if (state.board[p.r][p.c] === null) {
+                                                reachable.add(`${p.r},${p.c}`); 
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                return reachable;
+            }
+
+            const blackDeepReach = getReachableSet('black');
+            const whiteDeepReach = getReachableSet('white');
+
+            const visuals = {
+                black: new Set(),
+                white: new Set(),
+                dead: new Set()
+            };
+
+            for (let r = 0; r < state.size; r++) {
+                for (let c = 0; c < state.size; c++) {
+                    if (state.board[r][c] !== null) continue;
+
+                    const key = `${r},${c}`;
+                    const inB = blackDeepReach.has(key);
+                    const inW = whiteDeepReach.has(key);
+
+                    if (inB && !inW) visuals.black.add(key);
+                    else if (inW && !inB) visuals.white.add(key);
+                    else if (!inB && !inW) visuals.dead.add(key);
+                }
+            }
+
+            // 2. Area Score (计分)
+            const blackImmediate = new Set();
+            const whiteImmediate = new Set();
+
+            state.pieces['black'].forEach(p => {
+                state.getValidMovesFrom(p.r, p.c).forEach(m => blackImmediate.add(`${m.r},${m.c}`));
+            });
+            state.pieces['white'].forEach(p => {
+                state.getValidMovesFrom(p.r, p.c).forEach(m => whiteImmediate.add(`${m.r},${m.c}`));
+            });
+
+            let blackScore = 0;
+            let whiteScore = 0;
+
+            for (let r = 0; r < state.size; r++) {
+                for (let c = 0; c < state.size; c++) {
+                    const key = `${r},${c}`;
+                    const cell = state.board[r][c];
+
+                    if (cell === 'black' || visuals.black.has(key) || blackImmediate.has(key)) blackScore++;
+                    if (cell === 'white' || visuals.white.has(key) || whiteImmediate.has(key)) whiteScore++;
+                }
+            }
+
+            return { visuals, blackScore, whiteScore };
+        }
+
+        // --- 纯 MCTS AI ---
+        class StrategyAI {
+            constructor(level) { this.level = level; }
+
+            getBestMove(state) {
+                const moves = state.getAllValidMoves();
+                if (!moves || moves.length === 0) return null;
+                if (moves.length === 1) return moves[0];
+
+                const iterations = { 'easy': 250, 'medium': 1000, 'hard': 5000 }[this.level];
+                
+                const scores = new Map();
+                const visits = new Map();
+                moves.forEach(m => {
+                    const k = `${m.r},${m.c}`;
+                    scores.set(k, 0);
+                    visits.set(k, 0);
+                });
+
+                const startTime = performance.now();
+                const myColor = state.currentPlayer;
+
+                for (let i = 0; i < iterations; i++) {
+                    if (i % 500 === 0 && (performance.now() - startTime > 800)) break;
+
+                    const move = moves[Math.floor(Math.random() * moves.length)];
+                    const simState = state.clone();
+                    simState.makeMove(move.r, move.c);
+
+                    let winner = null;
+                    let depth = 0;
+                    while(depth < 100) {
+                        const nextMoves = simState.getAllValidMoves();
+                        if (nextMoves.length === 0) {
+                            winner = simState.currentPlayer === 'black' ? 'white' : 'black';
+                            break;
+                        }
+                        const rndIdx = Math.floor(Math.random() * nextMoves.length);
+                        const nm = nextMoves[rndIdx];
+                        simState.makeMove(nm.r, nm.c);
+                        depth++;
+                    }
+
+                    const key = `${move.r},${move.c}`;
+                    visits.set(key, visits.get(key) + 1);
+                    
+                    if (winner === myColor) {
+                        scores.set(key, scores.get(key) + 1);
+                    }
+                }
+
+                let bestMove = moves[0];
+                let bestRate = -1;
+
+                moves.forEach(m => {
+                    const k = `${m.r},${m.c}`;
+                    const w = scores.get(k);
+                    const v = visits.get(k);
+                    const rate = v > 0 ? w / v : 0;
+                    
+                    if (rate > bestRate) {
+                        bestRate = rate;
+                        bestMove = m;
+                    }
+                });
+
+                return bestMove;
+            }
+        }
+
+        // --- 全局控制 ---
+        const ui = {
+            board: document.getElementById('gameBoard'),
+            turnBadge: document.getElementById('turnBadge'),
+            aiLoader: document.getElementById('aiLoader'),
+            blackInd: document.getElementById('blackIndicator'),
+            whiteInd: document.getElementById('whiteIndicator'),
+            blackScore: document.getElementById('blackTerritory'),
+            whiteScore: document.getElementById('whiteTerritory'),
+            boardSizeInput: document.getElementById('boardSizeInput'),
+            aiSelect: document.getElementById('aiLevelSelect'),
+            aiFirstToggle: document.getElementById('aiFirstToggle')
+        };
+
+        let mainState = null;
+        let gameMode = 'pvp';
+        let isAIThinking = false;
+        let analysisData = null;
+        let prevScores = { black: 0, white: 0 };
+        let aiPlayer = 'white'; // 默认为白棋（后手），由Toggle控制
+
+        function initGame() {
+            let size = parseInt(ui.boardSizeInput.value);
+            if (isNaN(size) || size < 5) size = 5;
+            if (size > 15) size = 15;
+            
+            mainState = new GameState(size);
+            const center = Math.floor(size / 2);
+            
+            const whitePos = size % 2 === 0 ? center : center + 1;
+
+            mainState.board[center-1][center-1] = 'black';
+            mainState.pieces.black.push({r: center-1, c: center-1});
+            
+            mainState.board[whitePos][whitePos] = 'white';
+            mainState.pieces.white.push({r: whitePos, c: whitePos});
+            
+            mainState.currentPlayer = 'black'; 
+
+            gameMode = ui.aiSelect.value;
+            aiPlayer = ui.aiFirstToggle.checked ? 'black' : 'white';
+            
+            isAIThinking = false;
+            
+            updateAnalysis(false);
+            renderBoard();
+            updateUI();
+            
+            if (gameMode !== 'pvp' && mainState.currentPlayer === aiPlayer) {
+                triggerAIMove();
+            }
+        }
+
+        // 重启确认
+        function confirmRestart() {
+            // 检查是否有历史记录（即游戏是否已经开始并且走过步）
+            if (mainState.history.length > 0) {
+                if (confirm("Restart current simulation? Progress will be lost.")) {
+                    initGame();
+                }
+            } else {
+                initGame();
+            }
+        }
+
+        // 棋盘大小改变确认
+        function changeBoardSize() {
+            if(mainState.history.length > 0 && !confirm("Resizing grid will restart the system. Proceed?")) {
+                // 如果用户取消，将输入框的值恢复为当前棋盘大小
+                ui.boardSizeInput.value = mainState.size;
+                return;
+            }
+            initGame();
+        }
+
+        // AI先手切换确认
+        function handleAIStartToggle() {
+            if(mainState.history.length > 0) {
+                if(confirm("Changing start settings will restart the system. Proceed?")) {
+                    initGame();
+                } else {
+                    // 恢复checkbox状态
+                    ui.aiFirstToggle.checked = !ui.aiFirstToggle.checked;
+                }
+            } else {
+                initGame();
+            }
+        }
+
+        function changeGameMode() {
+            gameMode = ui.aiSelect.value;
+            if (gameMode !== 'pvp' && mainState.currentPlayer === aiPlayer && !mainState.winner) {
+                triggerAIMove();
+            }
+        }
+
+        function updateAnalysis(animate = true) {
+            analysisData = analyzeGame(mainState);
+            
+            if (animate) {
+                const bDiff = analysisData.blackScore - prevScores.black;
+                const wDiff = analysisData.whiteScore - prevScores.white;
+                
+                if (bDiff !== 0) showScoreAnim(ui.blackScore, bDiff);
+                if (wDiff !== 0) showScoreAnim(ui.whiteScore, wDiff);
+            }
+
+            prevScores.black = analysisData.blackScore;
+            prevScores.white = analysisData.whiteScore;
+        }
+
+        function showScoreAnim(targetElement, diff) {
+            const container = targetElement.parentElement; // .score-wrapper
+            const el = document.createElement('div');
+            el.className = `score-float ${diff > 0 ? 'score-plus' : 'score-minus'}`;
+            el.innerText = diff > 0 ? `+${diff}` : diff;
+            container.appendChild(el);
+            setTimeout(() => el.remove(), 1000);
+        }
+
+        function handleCellClick(r, c) {
+            if (mainState.winner) return; 
+            if (isAIThinking) return;
+            if (gameMode !== 'pvp' && mainState.currentPlayer === aiPlayer) return;
+
+            const validMoves = mainState.getAllValidMoves();
+            if (validMoves.some(m => m.r === r && m.c === c)) {
+                executeMove(r, c);
+            }
+        }
+
+        function executeMove(r, c) {
+            mainState.history.push({
+                board: mainState.board.map(row => [...row]),
+                pieces: {
+                    black: mainState.pieces.black.map(p => ({...p})),
+                    white: mainState.pieces.white.map(p => ({...p}))
+                },
+                player: mainState.currentPlayer,
+                scores: { ...prevScores },
+                lastMove: mainState.lastMove 
+            });
+
+            mainState.makeMove(r, c);
+            
+            if (mainState.checkWin()) {
+                updateAnalysis(true);
+                renderBoard();
+                updateUI();
+                return;
+            }
+
+            updateAnalysis(true);
+            renderBoard();
+            updateUI();
+
+            if (gameMode !== 'pvp' && mainState.currentPlayer === aiPlayer) {
+                triggerAIMove();
+            }
+        }
+
+        function triggerAIMove() {
+            isAIThinking = true;
+            updateUI();
+            ui.board.classList.add('thinking');
+
+            setTimeout(() => {
+                const ai = new StrategyAI(gameMode);
+                try {
+                    const move = ai.getBestMove(mainState);
+                    ui.board.classList.remove('thinking');
+                    isAIThinking = false;
+
+                    if (move) {
+                        executeMove(move.r, move.c);
+                    } else {
+                        mainState.winner = mainState.currentPlayer === 'black' ? 'white' : 'black';
+                        updateUI();
+                    }
+                } catch (e) {
+                    console.error("AI Error:", e);
+                    ui.board.classList.remove('thinking');
+                    isAIThinking = false;
+                }
+            }, 50);
+        }
+
+        function undoMove() {
+            if (mainState.history.length === 0 || isAIThinking) return;
+
+            // Fix: AI先手时，如果只走了一步（AI走的），人类不能悔棋（因为没得悔），防止状态错乱
+            if (gameMode !== 'pvp' && aiPlayer === 'black' && mainState.history.length < 2) return;
+
+            let steps = 1;
+            if (gameMode !== 'pvp' && mainState.currentPlayer !== aiPlayer && mainState.history.length >= 2) {
+                steps = 2;
+            } else if (gameMode !== 'pvp' && mainState.currentPlayer === aiPlayer) {
+                steps = 1; 
+            }
+
+            for(let i=0; i<steps; i++) {
+                if(mainState.history.length === 0) break;
+                const last = mainState.history.pop();
+                mainState.board = last.board;
+                mainState.pieces = last.pieces; 
+                mainState.currentPlayer = last.player;
+                mainState.lastMove = last.lastMove; 
+                prevScores = last.scores;
+            }
+            
+            mainState.winner = null;
+            updateAnalysis(false); 
+            renderBoard();
+            updateUI();
+        }
+
+        function renderBoard() {
+            ui.board.innerHTML = '';
+            ui.board.style.gridTemplateColumns = `repeat(${mainState.size}, 1fr)`;
+            ui.board.style.gridTemplateRows = `repeat(${mainState.size}, 1fr)`;
+
+            const canHumanMove = !mainState.winner && !isAIThinking && (gameMode === 'pvp' || mainState.currentPlayer !== aiPlayer);
+            
+            const validMoves = canHumanMove
+                                ? new Set(mainState.getAllValidMoves().map(m => `${m.r},${m.c}`)) 
+                                : new Set();
+            
+            const visuals = analysisData.visuals;
+
+            for (let r = 0; r < mainState.size; r++) {
+                for (let c = 0; c < mainState.size; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'grid-cell flex items-center justify-center relative';
+                    
+                    const key = `${r},${c}`;
+
+                    if (visuals.black.has(key)) cell.classList.add('territory-black');
+                    else if (visuals.white.has(key)) cell.classList.add('territory-white');
+                    else if (visuals.dead.has(key)) cell.classList.add('dead-zone');
+
+                    if (validMoves.has(key)) {
+                        cell.classList.add('valid-move');
+                        cell.onclick = () => handleCellClick(r, c);
+                    }
+
+                    const pieceVal = mainState.board[r][c];
+                    if (pieceVal) {
+                        const piece = document.createElement('div');
+                        piece.className = `piece ${pieceVal}`;
+                        
+                        if (mainState.lastMove && mainState.lastMove.r === r && mainState.lastMove.c === c) {
+                            const marker = document.createElement('div');
+                            marker.className = 'last-move-indicator';
+                            piece.appendChild(marker);
+                        }
+                        
+                        cell.appendChild(piece);
+                    }
+
+                    ui.board.appendChild(cell);
+                }
+            }
+            
+            ui.blackScore.innerText = analysisData.blackScore;
+            ui.whiteScore.innerText = analysisData.whiteScore;
+        }
+
+        function updateUI() {
+            if (mainState.winner) {
+                ui.aiLoader.classList.add('hidden');
+                if (mainState.winner === 'black') {
+                    ui.turnBadge.innerText = "VOID DOMINANCE"; 
+                    ui.turnBadge.className = "px-6 py-2 rounded bg-purple-900 border border-purple-400 text-sm text-white font-bold mb-1 shadow-[0_0_20px_purple] animate-pulse";
+                } else {
+                    ui.turnBadge.innerText = "STAR ASCENSION"; 
+                    ui.turnBadge.className = "px-6 py-2 rounded bg-yellow-900 border border-yellow-400 text-sm text-white font-bold mb-1 shadow-[0_0_20px_gold] animate-pulse";
+                }
+                return;
+            }
+
+            if (isAIThinking) {
+                ui.turnBadge.innerText = "CALCULATING";
+                ui.turnBadge.className = "px-4 py-1.5 rounded bg-cyan-900/50 border border-cyan-500 text-xs text-cyan-300 font-bold mb-1 animate-pulse";
+                ui.aiLoader.classList.remove('hidden');
+            } else {
+                ui.aiLoader.classList.add('hidden');
+                if (mainState.currentPlayer === 'black') {
+                    ui.turnBadge.innerText = "VOID TURN";
+                    ui.turnBadge.className = "px-4 py-1.5 rounded bg-purple-900/40 border border-purple-500 text-xs text-purple-200 font-bold mb-1";
+                    
+                    ui.blackInd.className = "flex items-center gap-2 px-3 py-1 rounded border transition-all bg-purple-900/30 border-purple-500/50";
+                    ui.whiteInd.className = "flex items-center gap-2 px-3 py-1 rounded border border-transparent transition-all opacity-50";
+                } else {
+                    ui.turnBadge.innerText = "STAR TURN";
+                    ui.turnBadge.className = "px-4 py-1.5 rounded bg-yellow-900/40 border border-yellow-500 text-xs text-yellow-200 font-bold mb-1";
+                    
+                    ui.whiteInd.className = "flex items-center gap-2 px-3 py-1 rounded border transition-all bg-yellow-900/30 border-yellow-500/50";
+                    ui.blackInd.className = "flex items-center gap-2 px-3 py-1 rounded border border-transparent transition-all opacity-50";
+                }
+            }
+        }
+
+        window.onload = initGame;
+
+    </script>
+</body>
+</html>
